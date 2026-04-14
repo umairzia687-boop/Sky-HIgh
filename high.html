@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Sky High Missions</title>
+    <script src="https://sdk.startapp.com/v1/sdk.js" onerror="console.log('Ad SDK failed to load, but game will continue.')"></script>
+    <style>
+        :root { --sky: #48dbfb; --deep: #2e86de; --gold: #feca57; }
+        body { margin: 0; background: #000; color: white; font-family: 'Segoe UI', sans-serif; overflow: hidden; touch-action: none; }
+        #app-container { position: relative; width: 100%; max-width: 500px; height: 100vh; background: linear-gradient(var(--sky), var(--deep)); margin: auto; overflow: hidden; border: 4px solid white; }
+
+        .screen { position: absolute; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 1000; background: #1e272e; }
+        .hidden { display: none !important; }
+
+        /* Splash/Loading */
+        .loader { width: 200px; height: 10px; background: #333; border-radius: 5px; margin-top: 20px; overflow: hidden; border: 1px solid #555; }
+        #progress { width: 0%; height: 100%; background: var(--gold); }
+
+        /* Main Menu */
+        #menu-screen { background: linear-gradient(45deg, #1e272e, #2c3e50); }
+        .play-btn { padding: 15px 60px; font-size: 1.5rem; background: var(--gold); border: none; border-radius: 50px; font-weight: bold; cursor: pointer; box-shadow: 0 8px 0 #cf9d32; }
+        .play-btn:active { transform: translateY(4px); box-shadow: 0 4px 0 #cf9d32; }
+
+        /* Gameplay */
+        #game-ui { position: absolute; top: 15px; width: 100%; display: flex; justify-content: space-around; z-index: 100; pointer-events: none; }
+        .stat { background: rgba(0,0,0,0.6); padding: 5px 15px; border-radius: 20px; border: 1px solid white; }
+        #player { position: absolute; width: 60px; height: 60px; font-size: 50px; z-index: 50; left: 50px; top: 50%; transform: translateY(-50%); }
+        .obstacle { position: absolute; font-size: 45px; z-index: 40; }
+        .controls { position: absolute; top: 0; width: 100%; height: 100%; z-index: 10; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+<div id="app-container">
+    <div id="splash-screen" class="screen">
+        <h1 style="color: var(--gold); font-size: 3rem; margin: 0;">SKY HIGH</h1>
+        <p id="status-text">Loading Assets...</p>
+        <div class="loader"><div id="progress"></div></div>
+    </div>
+
+    <div id="menu-screen" class="screen hidden">
+        <div style="font-size: 80px;">✈️</div>
+        <h1>SKY DASH</h1>
+        <button class="play-btn" onclick="startActualGame()">FLY NOW</button>
+        <p style="margin-top: 20px; opacity: 0.7;">Mission: 1 | Target: 20</p>
+    </div>
+
+    <div id="game-ui" class="hidden">
+        <div class="stat">MISSION: <b id="m-num">1</b></div>
+        <div class="stat">SCORE: <b id="score">0</b>/<b id="target">20</b></div>
+    </div>
+    
+    <div id="player" class="hidden">🛩️</div>
+    <div class="controls hidden" id="game-controls"></div>
+
+    <div id="modal" class="screen hidden" style="background: rgba(0,0,0,0.9);">
+        <h1 style="color: var(--gold);">MISSION PASSED!</h1>
+        <button class="play-btn" onclick="nextMission()">CONTINUE</button>
+    </div>
+</div>
+
+<script>
+    // Start.io Initialization
+    let startApp;
+    try {
+        startApp = new StartApp({ appId: '203932077' });
+    } catch(e) { console.log("Start.io not ready"); }
+
+    let score = 0, mission = 1, target = 20, isLive = false, pTop = 250, obstacles = [];
+    let speed = 6;
+
+    // --- FIX: Forced Loading Logic ---
+    let progress = 0;
+    let progressBar = document.getElementById('progress');
+    
+    let loadTimer = setInterval(() => {
+        progress += 2;
+        progressBar.style.width = progress + "%";
+        
+        if (progress >= 100) {
+            clearInterval(loadTimer);
+            showMenu();
+        }
+    }, 30);
+
+    function showMenu() {
+        document.getElementById('splash-screen').classList.add('hidden');
+        document.getElementById('menu-screen').classList.remove('hidden');
+    }
+
+    function startActualGame() {
+        document.getElementById('menu-screen').classList.add('hidden');
+        document.getElementById('game-ui').classList.remove('hidden');
+        document.getElementById('player').classList.remove('hidden');
+        document.getElementById('game-controls').classList.remove('hidden');
+        isLive = true;
+        pTop = window.innerHeight / 2;
+        gameLoop();
+    }
+
+    let isPressing = false;
+    const ctrl = document.getElementById('game-controls');
+    ctrl.onpointerdown = (e) => { e.preventDefault(); isPressing = true; };
+    ctrl.onpointerup = (e) => { e.preventDefault(); isPressing = false; };
+
+    function gameLoop() {
+        if(!isLive) return;
+
+        if(isPressing) pTop -= 5; else pTop += 4;
+        
+        if(pTop < 0) pTop = 0;
+        if(pTop > window.innerHeight - 70) die();
+        document.getElementById('player').style.top = pTop + "px";
+
+        if(Math.random() < 0.025) spawn();
+
+        obstacles.forEach((ob, i) => {
+            let left = parseFloat(ob.style.left) || 500;
+            left -= speed;
+            ob.style.left = left + "px";
+
+            let p = document.getElementById('player').getBoundingClientRect();
+            let o = ob.getBoundingClientRect();
+            
+            // Collision detection with a bit of buffer
+            if(!(p.right < o.left + 15 || p.left > o.right - 15 || p.bottom < o.top + 15 || p.top > o.bottom - 15)) die();
+
+            if(left < -100) {
+                ob.remove();
+                obstacles.splice(i, 1);
+                score++;
+                updateUI();
+            }
+        });
+
+        if(score >= target) win();
+        requestAnimationFrame(gameLoop);
+    }
+
+    function spawn() {
+        const ob = document.createElement('div');
+        ob.className = 'obstacle';
+        ob.innerHTML = "☁️";
+        ob.style.left = window.innerWidth + "px";
+        ob.style.top = Math.random() * (window.innerHeight - 100) + "px";
+        document.getElementById('app-container').appendChild(ob);
+        obstacles.push(ob);
+    }
+
+    function updateUI() {
+        document.getElementById('score').innerText = score;
+        document.getElementById('m-num').innerText = mission;
+        document.getElementById('target').innerText = target;
+    }
+
+    function die() {
+        isLive = false;
+        alert("💥 Mission Failed! Restarting...");
+        location.reload();
+    }
+
+    function win() {
+        isLive = false;
+        document.getElementById('modal').classList.remove('hidden');
+        if(startApp) try { startApp.showInterstitial(); } catch(e){}
+    }
+
+    function nextMission() {
+        mission++; target += 20; score = 0; speed += 0.5;
+        isLive = true;
+        document.getElementById('modal').classList.add('hidden');
+        obstacles.forEach(o => o.remove()); obstacles = [];
+        updateUI();
+        gameLoop();
+    }
+</script>
+</body>
+</html>
